@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "stack.schema.json",
+  "title": ".secure-by-default/stack.json",
+  "description": "Cached stack profile written by STACK-DISCOVERY.md. validate-stack.cjs checks this schema plus slot consistency and freshness.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "generated_at", "fingerprint", "units"],
+  "properties": {
+    "schema_version": { "const": "1" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "fingerprint": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "units": { "type": "array", "items": { "$ref": "#/$defs/unit" } }
+  },
+  "$defs": {
+    "unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "ecosystem", "ecosystem_known", "slots", "idioms"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1, "pattern": "^(\\.|(?!/)(?![A-Za-z]:)(?!.*(^|/)\\.\\.(/|$)).+)$" },
+        "ecosystem": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+        "ecosystem_known": { "type": "boolean" },
+        "slots": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "languages", "web_framework", "data_access", "authn", "authz", "templating",
+            "validation", "http_client", "secrets_source", "crypto", "serialization",
+            "logging", "llm", "iac", "test_paths"
+          ],
+          "properties": {
+            "languages": { "$ref": "#/$defs/slot" },
+            "web_framework": { "$ref": "#/$defs/slot" },
+            "data_access": { "$ref": "#/$defs/slot" },
+            "authn": { "$ref": "#/$defs/slot" },
+            "authz": { "$ref": "#/$defs/slot" },
+            "templating": { "$ref": "#/$defs/slot" },
+            "validation": { "$ref": "#/$defs/slot" },
+            "http_client": { "$ref": "#/$defs/slot" },
+            "secrets_source": { "$ref": "#/$defs/slot" },
+            "crypto": { "$ref": "#/$defs/slot" },
+            "serialization": { "$ref": "#/$defs/slot" },
+            "logging": { "$ref": "#/$defs/slot" },
+            "llm": { "$ref": "#/$defs/slot" },
+            "iac": { "$ref": "#/$defs/slot" },
+            "test_paths": { "$ref": "#/$defs/slot" }
+          }
+        },
+        "idioms": { "type": "array", "items": { "$ref": "#/$defs/idiom" } }
+      }
+    },
+    "slot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "status", "confidence", "source"],
+      "properties": {
+        "value": {
+          "type": ["string", "array", "null"],
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "status": { "enum": ["found", "absent", "unknown"] },
+        "confidence": { "enum": ["high", "medium", "low", "none"] },
+        "source": { "type": ["string", "null"] },
+        "auto_escape": { "type": ["boolean", "null"], "description": "templating only: whether auto-escaping is on, read from config." }
+      }
+    },
+    "idiom": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["concern", "name", "locations", "verdict"],
+      "properties": {
+        "concern": {
+          "enum": [
+            "input-validation", "sql", "nosql", "command", "path", "output-encoding", "authn",
+            "authz", "secrets", "crypto", "http-outbound", "deserialization", "logging",
+            "error-handling", "llm"
+          ]
+        },
+        "name": { "type": "string", "minLength": 1 },
+        "locations": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$)).+:\\d+$" }
+        },
+        "verdict": { "enum": ["meets-invariant", "violates", "unknown"] },
+        "note": { "type": "string" }
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "node .cursor/hooks/secure-by-default/before-shell.cjs"
+      }
+    ]
+  }
+}

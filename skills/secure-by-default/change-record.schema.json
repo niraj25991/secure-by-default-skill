@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "change-record.schema.json",
+  "title": "secure-change.json",
+  "description": "Record of the security rules that applied to a change and how each was satisfied. validate-change-record.cjs checks this schema and the cross-field rules described in SKILL.md.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "created_at", "summary", "base_ref", "classification",
+    "files_changed", "policy", "stack", "rules", "conflicts", "findings",
+    "verification", "compliant"
+  ],
+  "properties": {
+    "schema_version": { "const": "1" },
+    "created_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "agent": { "type": "string", "minLength": 1, "description": "The coding agent that wrote the record, e.g. claude-code." },
+    "repo": { "type": "string", "minLength": 1, "description": "Repository identifier, matched against exception scope.repo." },
+    "summary": { "type": "string", "minLength": 1 },
+    "base_ref": { "type": "string", "minLength": 1, "description": "Commit or ref the record is relative to; the record covers all changes on the branch since this ref." },
+    "classification": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/topic" }
+    },
+    "skipped_reason": { "type": "string", "minLength": 1, "description": "Required when classification is empty." },
+    "files_changed": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/relpath" }
+    },
+    "policy": {
+      "description": "The org policy applied, or null if the repo has none.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": { "$ref": "#/$defs/relpath" },
+        "policy_version": { "type": "string" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "stack": {
+      "description": "Stack profile used. Null only when classification is empty.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["fingerprint", "units"],
+      "properties": {
+        "fingerprint": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "units": { "type": "array", "items": { "$ref": "#/$defs/unitpath" } }
+      }
+    },
+    "rules": { "type": "array", "items": { "$ref": "#/$defs/rule" } },
+    "conflicts": { "type": "array", "items": { "$ref": "#/$defs/conflict" } },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+    "verification": { "$ref": "#/$defs/verification" },
+    "compliant": { "type": "boolean", "description": "False if any rule is unresolved." }
+  },
+  "$defs": {
+    "topic": {
+      "enum": [
+        "input-and-injection", "authn-and-authz", "secrets-and-crypto", "data-protection",
+        "api-and-web", "client-side", "dependencies-and-supply-chain", "ai-and-llm",
+        "iac-and-cloud", "logging-and-errors"
+      ]
+    },
+    "relpath": { "type": "string", "minLength": 1, "pattern": "^(?![/\\\\])(?![A-Za-z]:)(?!.*(^|[/\\\\])\\.\\.([/\\\\]|$)).+$" },
+    "unitpath": { "type": "string", "minLength": 1, "pattern": "^(\\.|(?![/\\\\])(?![A-Za-z]:)(?!.*(^|[/\\\\])\\.\\.([/\\\\]|$)).+)$" },
+    "rule_id": { "type": "string", "pattern": "^[A-Z]{2,6}-\\d{3}$" },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "line"],
+      "properties": {
+        "file": { "$ref": "#/$defs/relpath" },
+        "line": { "type": "integer", "minimum": 1 },
+        "end_line": { "type": "integer", "minimum": 1 },
+        "note": { "type": "string" }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule_id", "status"],
+      "properties": {
+        "rule_id": { "$ref": "#/$defs/rule_id" },
+        "status": {
+          "enum": [
+            "satisfied:check", "satisfied:audit", "satisfied:judgment", "satisfied:allowance",
+            "exception-applied", "not-applicable", "unmapped", "unresolved"
+          ]
+        },
+        "concrete_api": { "type": "string", "minLength": 1, "description": "The concrete API or idiom the invariant was mapped to." },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/evidence" } },
+        "rationale": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 },
+        "check": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tool", "result"],
+          "properties": {
+            "tool": { "type": "string", "minLength": 1 },
+            "id": { "type": "string" },
+            "result": { "enum": ["pass", "fail"] }
+          }
+        },
+        "audit_run_id": { "type": "string", "minLength": 1 },
+        "allowance_id": { "type": "string", "pattern": "^ALW-[A-Za-z0-9-]+$" },
+        "exception_id": { "type": "string", "pattern": "^EXC-[A-Za-z0-9-]+$" }
+      }
+    },
+    "conflict": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule_id", "requested", "override_requested"],
+      "properties": {
+        "rule_id": { "$ref": "#/$defs/rule_id" },
+        "requested": { "type": "string", "minLength": 1, "description": "Summary of what was asked for. Never include secret values." },
+        "override_requested": { "enum": ["denied", "exception-applied"] },
+        "denial_reason": {
+          "enum": [
+            "no-exception", "exception-not-found", "exception-expired", "exception-out-of-scope",
+            "exception-rule-mismatch", "rule-non-waivable", "banned-by-policy"
+          ]
+        },
+        "exception_id": { "type": "string", "pattern": "^EXC-[A-Za-z0-9-]+$" },
+        "secure_alternative": { "type": "string", "minLength": 1 },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/evidence" } }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "description"],
+      "properties": {
+        "kind": {
+          "enum": ["pre-existing", "audit-needs-validation", "audit-unmatched"],
+          "description": "pre-existing: insecure code already in the repo. audit-needs-validation: an audit candidate that could not be validated. audit-unmatched: a confirmed audit finding that no rule covers (a gap in the rules)."
+        },
+        "rule_ids": { "type": "array", "items": { "$ref": "#/$defs/rule_id" } },
+        "file": { "$ref": "#/$defs/relpath" },
+        "line": { "type": "integer", "minimum": 1 },
+        "description": { "type": "string", "minLength": 1 },
+        "audit_fingerprint": { "type": "string", "minLength": 1 }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["checks", "audit"],
+      "properties": {
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["tool", "result"],
+            "properties": {
+              "tool": { "type": "string", "minLength": 1 },
+              "command": { "type": "string" },
+              "result": { "enum": ["pass", "fail", "error"] },
+              "rule_ids": { "type": "array", "items": { "$ref": "#/$defs/rule_id" } }
+            }
+          }
+        },
+        "audit": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status"],
+          "properties": {
+            "status": {
+              "enum": ["pending-commit", "completed", "not-installed", "failed"],
+              "description": "pending-commit until a commit is requested; then completed, not-installed or failed."
+            },
+            "tool": { "type": "string" },
+            "run_id": { "type": "string", "minLength": 1 },
+            "findings_path": { "type": "string", "minLength": 1 },
+            "profile": { "type": "string" },
+            "scope": { "type": "string" },
+            "error": { "type": "string" },
+            "mapped": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["fingerprint", "verdict", "rule_ids", "resolution"],
+                "properties": {
+                  "fingerprint": { "type": "string", "minLength": 1 },
+                  "verdict": { "enum": ["confirmed", "needs_validation"] },
+                  "rule_ids": { "type": "array", "items": { "$ref": "#/$defs/rule_id" } },
+                  "resolution": { "enum": ["fixed", "unresolved", "exception-applied", "recorded"] }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

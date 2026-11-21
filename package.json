@@ -1,0 +1,14 @@
+{
+  "name": "secure-by-default-skill",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Agent-portable skill that makes coding agents write secure code by default, with a verifiable change record.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test skills/secure-by-default/*.test.cjs hooks/*.test.cjs",
+    "lint:rules": "node skills/secure-by-default/validate-rules.cjs --coverage"
+  }
+}

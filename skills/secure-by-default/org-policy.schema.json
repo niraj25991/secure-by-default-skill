@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "org-policy.schema.json",
+  "title": "policy/org-policy.yaml",
+  "description": "Org policy for the secure-by-default skill. Written in YAML (the subset sbd-lib.cjs parses); validated as the equivalent JSON. validate-org-policy.cjs checks this schema plus cross-field rules.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "org", "policy_version", "owner"],
+  "properties": {
+    "schema_version": { "const": "1" },
+    "org": { "type": "string", "minLength": 1 },
+    "policy_version": { "type": "string", "minLength": 1 },
+    "owner": { "type": "string", "minLength": 1, "description": "Team that owns this policy." },
+    "baseline": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "asvs": { "const": "5.0" },
+        "level": { "enum": [2, 3], "description": "2 is the default; 3 asks agents to apply the (L3) parts of rules as well." }
+      }
+    },
+    "rules": {
+      "description": "Adjustments to baseline rules, and org-defined rules (ID prefix ORG-). A baseline rule cannot be disabled here; that needs an exception.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/rule" }
+    },
+    "ecosystems": {
+      "description": "Approved and banned libraries and APIs, keyed by ecosystem (npm, maven, gradle, pypi, nuget, go, cargo, rubygems, composer, iac, ...).",
+      "type": "object",
+      "propertyNames": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "$ref": "#/$defs/ecosystem" }
+    },
+    "llm": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "approved_providers": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "prohibited_data": {
+          "description": "Data classes that must never be sent to a model provider.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "allowances": {
+      "description": "Scoped allowances: things a rule would forbid that are acceptable in a defined scope. Not exceptions.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/allowance" }
+    },
+    "exceptions": {
+      "description": "Approved, time-limited deviations from a waivable rule. Only the application's business owner can approve.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/exception" }
+    },
+    "change_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exempt_paths": {
+          "description": "Globs for changed files that need not appear in secure-change.json files_changed (docs and similar).",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "rule_id": { "type": "string", "pattern": "^[A-Z]{2,6}-\\d{3}$" },
+    "glob": { "type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$)).+$" },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "$ref": "#/$defs/rule_id" },
+        "waivable": { "type": "boolean" },
+        "require": { "type": "string", "minLength": 1, "description": "Additional org requirement layered on the rule (tightening only)." },
+        "note": { "type": "string" },
+        "custom": {
+          "description": "Required for ORG- rules; not allowed for baseline rules.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["title", "topic", "invariant", "applies_when", "cwe"],
+          "properties": {
+            "title": { "type": "string", "minLength": 1 },
+            "topic": {
+              "enum": [
+                "input-and-injection", "authn-and-authz", "secrets-and-crypto", "data-protection",
+                "api-and-web", "client-side", "dependencies-and-supply-chain", "ai-and-llm",
+                "iac-and-cloud", "logging-and-errors"
+              ]
+            },
+            "invariant": { "type": "string", "minLength": 1 },
+            "applies_when": { "type": "string", "minLength": 1 },
+            "asvs": { "type": "array", "items": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$" } },
+            "cwe": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^CWE-\\d+$" } },
+            "compliant": { "type": "string" },
+            "non_compliant": { "type": "string" }
+          }
+        }
+      }
+    },
+    "ecosystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "new_dependencies": {
+          "enum": ["allow", "approved-only", "deny"],
+          "description": "allow: any package that passes DEP rules; approved-only: only packages listed under approved; deny: no new dependencies without an exception."
+        },
+        "registries": {
+          "description": "Registries packages must resolve from (dependency-confusion defence).",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "approved": { "type": "array", "items": { "$ref": "#/$defs/approved" } },
+        "banned": { "type": "array", "items": { "$ref": "#/$defs/banned" } }
+      }
+    },
+    "approved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["concern"],
+      "properties": {
+        "concern": {
+          "enum": [
+            "input-validation", "sql", "nosql", "command", "path", "output-encoding", "html-sanitization",
+            "authn", "authz", "session", "tokens", "secrets", "crypto", "password-hashing", "random",
+            "http-outbound", "deserialization", "xml", "logging", "error-handling", "csrf",
+            "security-headers", "uploads", "rate-limiting", "llm", "general"
+          ]
+        },
+        "package": { "type": "string", "minLength": 1 },
+        "versions": { "type": "string", "minLength": 1, "description": "Allowed version range in the ecosystem's syntax." },
+        "apis": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "rule_ids": { "type": "array", "items": { "$ref": "#/$defs/rule_id" } },
+        "note": { "type": "string" }
+      }
+    },
+    "banned": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reason"],
+      "properties": {
+        "package": { "type": "string", "minLength": 1 },
+        "versions": { "type": "string", "minLength": 1 },
+        "api": { "type": "string", "minLength": 1 },
+        "reason": { "type": "string", "minLength": 1 },
+        "rule_ids": { "type": "array", "items": { "$ref": "#/$defs/rule_id" } },
+        "use_instead": { "type": "string" }
+      }
+    },
+    "allowance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rules", "paths", "description"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^ALW-[A-Za-z0-9-]+$" },
+        "rules": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/rule_id" } },
+        "paths": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/glob" } },
+        "description": { "type": "string", "minLength": 1 },
+        "conditions": { "type": "string" }
+      }
+    },
+    "exception": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rule", "scope", "expires", "approver", "reason"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^EXC-[A-Za-z0-9-]+$" },
+        "rule": { "$ref": "#/$defs/rule_id" },
+        "scope": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "repo": { "type": "string", "minLength": 1 },
+            "paths": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/glob" } }
+          }
+        },
+        "expires": { "type": "string", "format": "date" },
+        "approver": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "role"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "title": { "type": "string" },
+            "role": { "const": "business-owner", "description": "Only the application's business owner can accept risk." }
+          }
+        },
+        "reason": { "type": "string", "minLength": 1 },
+        "ticket": { "type": "string" },
+        "compensating_controls": { "type": "string" }
+      }
+    }
+  }
+}

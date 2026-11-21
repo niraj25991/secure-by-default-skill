@@ -1,0 +1,26 @@
+#!/bin/sh
+# secure-by-default git pre-commit hook. Works with any agent and with humans.
+# Install: copy to .git/hooks/pre-commit (or point core.hooksPath at a directory that
+# contains it) and make it executable.
+#
+# Blocks the commit when code changed and secure-change.json is missing, not staged,
+# invalid, has a pending audit, or lists an unresolved rule.
+# `git commit --no-verify` skips local hooks, so also run the CI gate (hooks/ci).
+
+root=$(git rev-parse --show-toplevel) || exit 1
+
+for dir in \
+  "$SBD_SKILL_DIR" \
+  "$root/.claude/skills/secure-by-default" \
+  "$root/.agents/skills/secure-by-default" \
+  "$root/.cursor/skills/secure-by-default" \
+  "$root/skills/secure-by-default" \
+  "$HOME/.claude/skills/secure-by-default"
+do
+  if [ -n "$dir" ] && [ -f "$dir/sbd-gate.cjs" ]; then
+    exec node "$dir/sbd-gate.cjs" pre-commit --repo "$root"
+  fi
+done
+
+echo "secure-by-default: skill not found. Install it or set SBD_SKILL_DIR." >&2
+exit 1

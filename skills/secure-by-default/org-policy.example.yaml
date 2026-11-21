@@ -1,0 +1,153 @@
+# Example org policy for the secure-by-default skill.
+#
+# Copy to policy/org-policy.yaml at the root of each repo (or deploy it there from a
+# central location), then validate:
+#
+#   node <skill-dir>/validate-org-policy.cjs policy/org-policy.yaml
+#
+# Format: the YAML subset that sbd-lib.cjs parses. Block mappings and sequences,
+# quoted or plain scalars, [a, b] lists. No anchors, aliases, tags or flow mappings.
+#
+# Precedence, highest first: org non-waivable rules > approved exceptions >
+# org policy > baseline > developer instructions.
+
+schema_version: "1"
+org: Example Corp
+policy_version: "2026.11"
+owner: appsec@example.com
+
+baseline:
+  asvs: "5.0"
+  level: 2
+
+# Adjust baseline rules or add org rules. A baseline rule cannot be disabled here;
+# that needs an exception below.
+rules:
+  # Baseline defaults: INJ-008 and SEC-001 are already non-waivable. This makes one more
+  # rule non-waivable for the whole org.
+  - id: AUTH-003
+    waivable: false
+    note: Tenant isolation incidents are treated as critical.
+
+  # Tighten a baseline rule (tightening only).
+  - id: SEC-006
+    require: Use Argon2id. bcrypt is allowed only for existing hashes during migration.
+
+  # An org-defined rule. Org rules use the ORG- prefix.
+  - id: ORG-001
+    waivable: true
+    custom:
+      title: Use the internal feature-flag service for kill switches
+      topic: api-and-web
+      invariant: Every externally reachable feature added behind a flag uses the flags service, so it can be turned off without a deploy.
+      applies_when: The change adds a new externally reachable feature.
+      asvs: []
+      cwe: [CWE-1188]
+      compliant: if flags.enabled("new-export", user) { ... }
+      non_compliant: if ENV["ENABLE_EXPORT"] == "1" { ... }
+
+# Approved and banned libraries and APIs, keyed by ecosystem.
+ecosystems:
+  npm:
+    new_dependencies: allow
+    registries: ["https://registry.npmjs.org/", "https://npm.internal.example.com/"]
+    approved:
+      - concern: input-validation
+        package: zod
+        rule_ids: [INJ-008, API-002]
+      - concern: sql
+        package: "@prisma/client"
+        apis: ["prisma.<model>.findMany", "prisma.$queryRaw (tagged template only)"]
+        rule_ids: [INJ-001]
+      - concern: html-sanitization
+        package: dompurify
+        rule_ids: [CS-001, INJ-009]
+      - concern: password-hashing
+        package: argon2
+        rule_ids: [SEC-006]
+    banned:
+      - api: prisma.$queryRawUnsafe
+        reason: Builds SQL from strings.
+        rule_ids: [INJ-001]
+        use_instead: prisma.$queryRaw tagged template
+      - package: node-serialize
+        reason: Deserializes to executable functions.
+        rule_ids: [INJ-010]
+      - package: md5
+        reason: Not an approved hash for security use.
+        rule_ids: [SEC-005]
+        use_instead: node:crypto createHash('sha256') or createHmac
+
+  maven:
+    new_dependencies: approved-only
+    registries: ["https://repo.internal.example.com/maven/"]
+    approved:
+      - concern: sql
+        package: org.springframework.boot:spring-boot-starter-data-jpa
+      - concern: authn
+        package: org.springframework.boot:spring-boot-starter-security
+      - concern: input-validation
+        package: org.springframework.boot:spring-boot-starter-validation
+    banned:
+      - api: java.io.ObjectInputStream.readObject
+        reason: Native deserialization of untrusted data.
+        rule_ids: [INJ-010]
+      - package: commons-collections:commons-collections
+        versions: "<3.2.2"
+        reason: Known deserialization gadget chain.
+
+  pypi:
+    new_dependencies: allow
+    approved:
+      - concern: input-validation
+        package: pydantic
+      - concern: password-hashing
+        package: argon2-cffi
+    banned:
+      - api: pickle.loads
+        reason: Executes code from untrusted input.
+        rule_ids: [INJ-010]
+      - api: yaml.load
+        reason: Full loader builds arbitrary objects; use yaml.safe_load.
+        rule_ids: [INJ-010]
+
+  nuget:
+    new_dependencies: approved-only
+    approved:
+      - concern: logging
+        package: Serilog
+    banned:
+      - api: System.Runtime.Serialization.Formatters.Binary.BinaryFormatter
+        reason: Insecure deserializer.
+        rule_ids: [INJ-010]
+
+llm:
+  approved_providers: ["example-llm-provider (via internal gateway)"]
+  prohibited_data: [payment card data, government ID numbers, health records, secrets]
+
+# Scoped allowances: acceptable in a scope, recorded as satisfied:allowance.
+allowances:
+  - id: ALW-TEST-SECRETS
+    rules: [SEC-001]
+    paths: ["test/**", "tests/**", "**/__fixtures__/**", "**/*.test.*"]
+    description: Obviously fake credentials in test fixtures.
+    conditions: Values must be clearly fake (for example "test-password") and never valid anywhere.
+
+# Approved exceptions: the only way to deviate from a waivable rule.
+exceptions:
+  - id: EXC-2026-014
+    rule: INJ-012
+    scope:
+      repo: billing-service
+      paths: ["src/legacy/report-filters/**"]
+    expires: "2027-03-31"
+    approver:
+      name: Dana Rivera
+      title: Head of Billing Product
+      role: business-owner
+    reason: Legacy report filter uses a user-supplied regex; replacement scheduled for Q1.
+    ticket: SEC-4821
+    compensating_controls: Input limited to 64 characters and matched with a 50 ms timeout.
+
+change_record:
+  exempt_paths: ["docs/**", "*.md", "CHANGELOG*"]

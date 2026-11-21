@@ -1,0 +1,5 @@
+node_modules/
+.secure-by-default/
+.DS_Store
+CLAUDE.md
+CLAUDE.MD

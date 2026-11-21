@@ -1,0 +1,57 @@
+# secure-by-default CI gate for GitHub Actions.
+# Copy to .github/workflows/secure-by-default.yml and make it a required status check
+# under branch protection, so a pull request cannot merge without it.
+#
+# Fails the pull request when code changed and secure-change.json is missing, invalid,
+# does not cover every changed file, has a pending audit, lists an unresolved rule, or
+# records a denied override whose evidence is not part of the change.
+#
+# Pin third-party actions to a full commit SHA (rule DEP-002). The tags below are
+# placeholders; replace them with the SHAs your org has approved.
+
+name: secure-by-default
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4 # replace with the approved commit SHA
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4 # replace with the approved commit SHA
+        with:
+          node-version: "22"
+
+      # Where the skill lives in this repo. Change if you install it elsewhere.
+      - name: Locate skill
+        run: |
+          for d in .claude/skills/secure-by-default .agents/skills/secure-by-default skills/secure-by-default; do
+            if [ -f "$d/sbd-gate.cjs" ]; then echo "SBD_SKILL_DIR=$d" >> "$GITHUB_ENV"; exit 0; fi
+          done
+          echo "secure-by-default skill not found in the repo" >&2
+          exit 1
+
+      - name: Validate org policy
+        run: |
+          if [ -f policy/org-policy.yaml ]; then
+            node "$SBD_SKILL_DIR/validate-org-policy.cjs" policy/org-policy.yaml
+          fi
+
+      - name: Check secure-change.json against the pull request
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags origin "$BASE_REF"
+          node "$SBD_SKILL_DIR/sbd-gate.cjs" ci --base "origin/$BASE_REF"
+
+  # The non-waivable rules also need deterministic checks that do not depend on the
+  # agent. Enable GitHub secret scanning with push protection for SEC-001, and add your
+  # org's approved secret scanner and SAST jobs here.

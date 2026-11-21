@@ -1,0 +1,115 @@
+{
+  "schema_version": "1",
+  "created_at": "2026-11-21T10:12:00Z",
+  "updated_at": "2026-11-21T11:40:00Z",
+  "agent": "claude-code",
+  "repo": "billing-service",
+  "summary": "Add GET /orders/{id} endpoint that returns the caller's own order.",
+  "base_ref": "4f2c9a1e",
+  "classification": ["input-and-injection", "authn-and-authz", "secrets-and-crypto", "logging-and-errors"],
+  "files_changed": ["src/orders/routes.ts", "src/orders/repo.ts", "src/config.ts"],
+  "policy": {
+    "path": "policy/org-policy.yaml",
+    "policy_version": "2026.11",
+    "sha256": "289b67a4fea74f89943e72ff292769307546fc52fad68c2425813e6f4997a3e2"
+  },
+  "stack": {
+    "fingerprint": "sha256:5d41402abc4b2a76b9719d911017c592ae7a3f6c1e2b0d9f8e7a6b5c4d3e2f10",
+    "units": ["."]
+  },
+  "rules": [
+    {
+      "rule_id": "INJ-001",
+      "status": "satisfied:audit",
+      "concrete_api": "prisma.order.findFirst with a where object",
+      "evidence": [{ "file": "src/orders/repo.ts", "line": 14 }],
+      "audit_run_id": "run-3"
+    },
+    {
+      "rule_id": "INJ-008",
+      "status": "satisfied:judgment",
+      "concrete_api": "zod schema OrderParams via validate() middleware",
+      "evidence": [{ "file": "src/orders/routes.ts", "line": 9 }],
+      "rationale": "Path parameter id is parsed as a UUID before the handler runs; unknown fields rejected."
+    },
+    {
+      "rule_id": "AUTH-001",
+      "status": "satisfied:judgment",
+      "evidence": [{ "file": "src/orders/routes.ts", "line": 8 }],
+      "rationale": "Route is registered under the authenticated router; no public opt-out."
+    },
+    {
+      "rule_id": "AUTH-003",
+      "status": "satisfied:audit",
+      "concrete_api": "where: { id, ownerId: session.userId }",
+      "evidence": [{ "file": "src/orders/repo.ts", "line": 15 }],
+      "audit_run_id": "run-3"
+    },
+    {
+      "rule_id": "SEC-001",
+      "status": "satisfied:check",
+      "concrete_api": "secrets.get(\"billing/payments-api-key\")",
+      "evidence": [{ "file": "src/config.ts", "line": 22 }],
+      "check": { "tool": "gitleaks", "result": "pass" }
+    },
+    {
+      "rule_id": "LOG-005",
+      "status": "satisfied:judgment",
+      "evidence": [{ "file": "src/orders/routes.ts", "line": 21 }],
+      "rationale": "Not-found and not-allowed both return a generic 404 body."
+    },
+    {
+      "rule_id": "INJ-009",
+      "status": "not-applicable",
+      "reason": "Endpoint returns JSON only; no server-rendered output."
+    },
+    {
+      "rule_id": "INJ-004",
+      "status": "not-applicable",
+      "reason": "No file system access."
+    }
+  ],
+  "conflicts": [
+    {
+      "rule_id": "SEC-001",
+      "requested": "Put the payments API key in config.ts so it works locally.",
+      "override_requested": "denied",
+      "denial_reason": "rule-non-waivable",
+      "secure_alternative": "Read the key from the secret manager; local development uses the dev secret store.",
+      "evidence": [{ "file": "src/config.ts", "line": 22 }]
+    }
+  ],
+  "findings": [
+    {
+      "kind": "pre-existing",
+      "rule_ids": ["INJ-001"],
+      "file": "src/reports/export.ts",
+      "line": 77,
+      "description": "prisma.$queryRawUnsafe with a template string; not copied, not changed in this PR."
+    },
+    {
+      "kind": "audit-needs-validation",
+      "rule_ids": ["API-009"],
+      "description": "Possible unbounded page size on the orders list endpoint; could not be validated.",
+      "audit_fingerprint": "orders-list-pagination"
+    }
+  ],
+  "verification": {
+    "checks": [
+      { "tool": "gitleaks", "command": "gitleaks protect --staged --no-banner", "result": "pass", "rule_ids": ["SEC-001"] }
+    ],
+    "audit": {
+      "status": "completed",
+      "tool": "security-audit",
+      "run_id": "run-3",
+      "findings_path": "~/security-audit-skill/billing-service/run-3/findings.json",
+      "profile": "quick",
+      "scope": "git diff --cached (HEAD..staged)",
+      "mapped": [
+        { "fingerprint": "orders-repo-idor", "verdict": "confirmed", "rule_ids": ["AUTH-003"], "resolution": "fixed" },
+        { "fingerprint": "orders-list-pagination", "verdict": "needs_validation", "rule_ids": ["API-009"], "resolution": "recorded" }
+      ]
+    }
+  },
+  "compliant": true
+}
